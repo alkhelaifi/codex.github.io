@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Certificate Decoder & CSR Generator</title>
+    <style>
+        :root {
+            --gradient-start: #667eea;
+            --gradient-end: #764ba2;
+            --bg-dark: #1f1b2e;
+            --bg-panel: rgba(255, 255, 255, 0.1);
+            --border-color: rgba(255, 255, 255, 0.2);
+            --text-light: #f7f8ff;
+            --text-muted: rgba(247, 248, 255, 0.7);
+            --success: #38b2ac;
+            --warning: #ecc94b;
+            --danger: #f56565;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Inter", "Segoe UI", sans-serif;
+            background: radial-gradient(circle at top, rgba(118, 75, 162, 0.25), transparent 60%),
+                linear-gradient(135deg, #1f1b2e 0%, #121222 100%);
+            color: var(--text-light);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            padding: 3rem 1.5rem 2rem;
+            text-align: center;
+            background: linear-gradient(135deg, var(--gradient-start), var(--gradient-end));
+            color: white;
+            box-shadow: 0 12px 24px rgba(15, 0, 62, 0.3);
+            border-bottom-left-radius: 24px;
+            border-bottom-right-radius: 24px;
+        }
+
+        header h1 {
+            margin: 0;
+            font-weight: 700;
+            font-size: clamp(2rem, 5vw, 2.8rem);
+            letter-spacing: 0.04em;
+        }
+
+        header p {
+            margin: 1rem auto 0;
+            max-width: 680px;
+            font-size: 1rem;
+            line-height: 1.6;
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        main {
+            flex: 1;
+            padding: 2rem 1.5rem 3rem;
+            max-width: 1180px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        .tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-bottom: 2rem;
+            justify-content: center;
+        }
+
+        .tab-button {
+            padding: 0.75rem 1.75rem;
+            border-radius: 999px;
+            border: 1px solid transparent;
+            background: rgba(102, 126, 234, 0.15);
+            color: var(--text-light);
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.25s ease;
+            letter-spacing: 0.02em;
+            backdrop-filter: blur(8px);
+        }
+
+        .tab-button:hover {
+            border-color: rgba(255, 255, 255, 0.4);
+            transform: translateY(-2px);
+        }
+
+        .tab-button.active {
+            background: linear-gradient(135deg, var(--gradient-start), var(--gradient-end));
+            box-shadow: 0 10px 22px rgba(118, 75, 162, 0.35);
+        }
+
+        section {
+            display: none;
+            padding: 2rem;
+            border-radius: 24px;
+            background: rgba(25, 21, 39, 0.82);
+            border: 1px solid var(--border-color);
+            box-shadow: 0 18px 32px rgba(10, 5, 30, 0.45);
+            backdrop-filter: blur(12px);
+        }
+
+        section.active {
+            display: block;
+            animation: fadeIn 0.4s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 0.4rem;
+            color: var(--text-muted);
+            letter-spacing: 0.02em;
+        }
+
+        input[type="text"], select, textarea {
+            width: 100%;
+            padding: 0.7rem 0.85rem;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            background: rgba(15, 14, 25, 0.65);
+            color: var(--text-light);
+            font-size: 0.95rem;
+            transition: border 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        textarea {
+            min-height: 180px;
+            font-family: "Fira Code", "Consolas", "Courier New", monospace;
+            resize: vertical;
+            line-height: 1.5;
+        }
+
+        input[type="text"]:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: rgba(102, 126, 234, 0.7);
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.25);
+        }
+
+        .button-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-top: 1.5rem;
+        }
+
+        button {
+            padding: 0.75rem 1.5rem;
+            border-radius: 12px;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        button.primary {
+            background: linear-gradient(135deg, var(--gradient-start), var(--gradient-end));
+            color: white;
+            box-shadow: 0 12px 24px rgba(102, 126, 234, 0.35);
+        }
+
+        button.secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-light);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        button.copy {
+            background: linear-gradient(135deg, #38b2ac, #319795);
+            color: white;
+            box-shadow: 0 12px 24px rgba(49, 151, 149, 0.35);
+        }
+
+        button.clear {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: var(--text-muted);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .output-panel {
+            margin-top: 2rem;
+            padding: 1.75rem;
+            border-radius: 18px;
+            background: rgba(11, 9, 19, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1rem;
+        }
+
+        .info-box {
+            padding: 1rem 1.2rem;
+            border-radius: 16px;
+            background: rgba(102, 126, 234, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .info-box h4 {
+            margin: 0 0 0.4rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.03em;
+        }
+
+        .info-box p {
+            margin: 0;
+            word-break: break-word;
+            font-size: 1rem;
+        }
+
+        .san-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-top: 0.8rem;
+        }
+
+        .san-chip {
+            padding: 0.4rem 0.8rem;
+            border-radius: 999px;
+            background: rgba(118, 75, 162, 0.18);
+            border: 1px solid rgba(118, 75, 162, 0.35);
+            font-size: 0.85rem;
+        }
+
+        .textarea-output {
+            margin-top: 1rem;
+        }
+
+        .textarea-output textarea {
+            min-height: 160px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .notice {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 12px;
+            background: rgba(236, 201, 75, 0.1);
+            border: 1px solid rgba(236, 201, 75, 0.3);
+            color: var(--text-light);
+        }
+
+        .error {
+            background: rgba(245, 101, 101, 0.12);
+            border: 1px solid rgba(245, 101, 101, 0.45);
+        }
+
+        .file-input {
+            padding: 1.5rem;
+            border: 2px dashed rgba(255, 255, 255, 0.2);
+            border-radius: 18px;
+            text-align: center;
+            transition: border 0.3s ease, background 0.3s ease;
+            background: rgba(15, 14, 25, 0.45);
+        }
+
+        .file-input:hover {
+            border-color: rgba(102, 126, 234, 0.6);
+            background: rgba(102, 126, 234, 0.12);
+        }
+
+        .file-input input {
+            display: block;
+            margin: 0.75rem auto 0;
+            color: var(--text-light);
+        }
+
+        .edit-panel {
+            margin-top: 2.5rem;
+            padding: 1.75rem;
+            border-radius: 18px;
+            background: rgba(118, 75, 162, 0.1);
+            border: 1px solid rgba(118, 75, 162, 0.35);
+        }
+
+        .edit-panel h3 {
+            margin-top: 0;
+        }
+
+        .status-message {
+            margin-top: 1rem;
+            font-size: 0.95rem;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 720px) {
+            section {
+                padding: 1.5rem;
+            }
+
+            .output-panel {
+                padding: 1.25rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Certificate Decoder & CSR Generator</h1>
+        <p>Decode X.509 certificates and CSRs, generate new certificate signing requests, and convert certificate assets to PEM format — all directly in your browser.</p>
+    </header>
+
+    <main>
+        <nav class="tabs" role="tablist">
+            <button class="tab-button active" data-tab="decode" role="tab" aria-controls="decode" aria-selected="true">Decode Certificate/CSR</button>
+            <button class="tab-button" data-tab="generate" role="tab" aria-controls="generate" aria-selected="false">Generate CSR</button>
+            <button class="tab-button" data-tab="convert" role="tab" aria-controls="convert" aria-selected="false">Convert to PEM</button>
+        </nav>
+
+        <section id="decode" class="active" role="tabpanel" aria-labelledby="decode-tab">
+            <label for="decodeInput">Paste your PEM-encoded certificate or CSR</label>
+            <textarea id="decodeInput" placeholder="-----BEGIN CERTIFICATE-----\n..."></textarea>
+            <div class="button-row">
+                <button class="primary" onclick="decodeCertificate()">Decode</button>
+                <button class="clear" onclick="clearDecode()">Clear</button>
+            </div>
+            <div id="decodeMessage" class="notice hidden"></div>
+            <div id="decodeResults" class="output-panel hidden"></div>
+            <div id="editActions" class="button-row hidden">
+                <button class="primary" onclick="enableEditMode()">Edit &amp; Rebuild CSR</button>
+            </div>
+
+            <div id="editSection" class="edit-panel hidden">
+                <h3>Edit &amp; Rebuild CSR</h3>
+                <p>Modify the subject details or SAN entries and generate a fresh CSR with a new private key.</p>
+                <div class="form-grid">
+                    <div>
+                        <label for="editCN">Common Name (CN)</label>
+                        <input type="text" id="editCN" placeholder="example.com">
+                    </div>
+                    <div>
+                        <label for="editO">Organization (O)</label>
+                        <input type="text" id="editO" placeholder="Example Corp">
+                    </div>
+                    <div>
+                        <label for="editOU">Organizational Unit (OU)</label>
+                        <input type="text" id="editOU" placeholder="IT">
+                    </div>
+                    <div>
+                        <label for="editC">Country (C)</label>
+                        <input type="text" id="editC" maxlength="2" placeholder="US">
+                    </div>
+                    <div>
+                        <label for="editST">State/Province (ST)</label>
+                        <input type="text" id="editST" placeholder="California">
+                    </div>
+                    <div>
+                        <label for="editL">Locality (L)</label>
+                        <input type="text" id="editL" placeholder="San Francisco">
+                    </div>
+                </div>
+                <label for="editSAN">Subject Alternative Names (one per line)</label>
+                <textarea id="editSAN" placeholder="www.example.com\napi.example.com"></textarea>
+                <div class="form-grid" style="margin-top: 1rem;">
+                    <div>
+                        <label for="editKeyType">Key Type</label>
+                        <select id="editKeyType">
+                            <option value="rsa-2048">RSA 2048</option>
+                            <option value="rsa-3072">RSA 3072</option>
+                            <option value="rsa-4096">RSA 4096</option>
+                            <option value="ec-p256">EC P-256</option>
+                            <option value="ec-p384">EC P-384</option>
+                            <option value="ec-p521">EC P-521</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="button-row">
+                    <button class="primary" onclick="rebuildCSR()">Rebuild CSR</button>
+                    <button class="clear" onclick="disableEditMode()">Cancel</button>
+                </div>
+                <div id="rebuildOutputs" class="textarea-output hidden">
+                    <label for="rebuiltCSR">Rebuilt CSR (PEM)</label>
+                    <textarea id="rebuiltCSR" readonly></textarea>
+                    <div class="button-row">
+                        <button class="copy" onclick="copyText('rebuiltCSR')">Copy CSR</button>
+                    </div>
+                    <label for="rebuiltKey" style="margin-top: 1.5rem;">New Private Key (PEM)</label>
+                    <textarea id="rebuiltKey" readonly></textarea>
+                    <div class="button-row">
+                        <button class="copy" onclick="copyText('rebuiltKey')">Copy Private Key</button>
+                    </div>
+                </div>
+                <div id="rebuildMessage" class="status-message"></div>
+            </div>
+        </section>
+
+        <section id="generate" role="tabpanel" aria-labelledby="generate-tab">
+            <div class="form-grid">
+                <div>
+                    <label for="genCN">Common Name (CN) *</label>
+                    <input type="text" id="genCN" placeholder="example.com" required>
+                </div>
+                <div>
+                    <label for="genO">Organization (O)</label>
+                    <input type="text" id="genO" placeholder="Example Corp">
+                </div>
+                <div>
+                    <label for="genOU">Organizational Unit (OU)</label>
+                    <input type="text" id="genOU" placeholder="IT">
+                </div>
+                <div>
+                    <label for="genC">Country (C)</label>
+                    <input type="text" id="genC" maxlength="2" placeholder="US">
+                </div>
+                <div>
+                    <label for="genST">State/Province (ST)</label>
+                    <input type="text" id="genST" placeholder="California">
+                </div>
+                <div>
+                    <label for="genL">Locality (L)</label>
+                    <input type="text" id="genL" placeholder="San Francisco">
+                </div>
+            </div>
+            <div class="form-grid">
+                <div>
+                    <label for="keyType">Key Type</label>
+                    <select id="keyType" onchange="updateSignatureOptions()">
+                        <option value="rsa-2048">RSA 2048</option>
+                        <option value="rsa-3072">RSA 3072</option>
+                        <option value="rsa-4096">RSA 4096</option>
+                        <option value="ec-p256">EC P-256</option>
+                        <option value="ec-p384">EC P-384</option>
+                        <option value="ec-p521">EC P-521</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="signatureAlg">Signature Algorithm</label>
+                    <select id="signatureAlg"></select>
+                </div>
+            </div>
+            <label for="genSAN">Subject Alternative Names (one DNS name per line)</label>
+            <textarea id="genSAN" placeholder="www.example.com\napi.example.com"></textarea>
+            <div class="button-row">
+                <button class="primary" onclick="generateCSR()">Generate CSR</button>
+                <button class="clear" onclick="clearGenerate()">Clear</button>
+            </div>
+            <div id="generateMessage" class="notice hidden"></div>
+            <div id="generateOutputs" class="textarea-output hidden">
+                <label for="csrOutput">Generated CSR (PEM)</label>
+                <textarea id="csrOutput" readonly></textarea>
+                <div class="button-row">
+                    <button class="copy" onclick="copyText('csrOutput')">Copy CSR</button>
+                </div>
+                <label for="keyOutput" style="margin-top: 1.5rem;">Private Key (PEM)</label>
+                <textarea id="keyOutput" readonly></textarea>
+                <div class="button-row">
+                    <button class="copy" onclick="copyText('keyOutput')">Copy Private Key</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="convert" role="tabpanel" aria-labelledby="convert-tab">
+            <div class="form-grid">
+                <div class="file-input">
+                    <strong>Certificate File</strong>
+                    <p>.cer, .crt, .der, .pem</p>
+                    <input type="file" id="convertCert" accept=".cer,.crt,.der,.pem,.CER,.CRT,.DER,.PEM">
+                </div>
+                <div class="file-input">
+                    <strong>Private Key File</strong>
+                    <p>.key, .pem</p>
+                    <input type="file" id="convertKey" accept=".key,.pem,.KEY,.PEM">
+                </div>
+            </div>
+            <div class="button-row">
+                <button class="primary" onclick="convertToPEM()">Convert &amp; Combine</button>
+                <button class="clear" onclick="clearConvert()">Clear</button>
+            </div>
+            <div id="convertMessage" class="notice hidden"></div>
+            <div id="convertOutputs" class="textarea-output hidden">
+                <label for="combinedPEM">Combined PEM</label>
+                <textarea id="combinedPEM" readonly></textarea>
+                <div class="button-row">
+                    <button class="copy" onclick="copyText('combinedPEM')">Copy</button>
+                    <button class="secondary" onclick="downloadCombined()">Download</button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsrsasign/11.1.0/jsrsasign-all-min.js" integrity="sha512-3l6tWZOqokz7dYCrnkNhNjjieC2RlaR271GGBqBPdZiZsaAJ+lZeXqIuAv89xDSHLVQQP4Jrped1IovnHgwl0A==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script>
+        const TAB_BUTTONS = document.querySelectorAll('.tab-button');
+        const TAB_SECTIONS = document.querySelectorAll('main section');
+        const SUBJECT_FIELDS = ['CN', 'O', 'OU', 'C', 'ST', 'L'];
+        const OID_MAP = {
+            '2.5.4.6': 'C',
+            '2.5.4.10': 'O',
+            '2.5.4.11': 'OU',
+            '2.5.4.3': 'CN',
+            '2.5.4.8': 'ST',
+            '2.5.4.7': 'L',
+            '1.2.840.113549.1.9.1': 'emailAddress'
+        };
+        const SIG_ALG_MAP = {
+            '1.2.840.113549.1.1.5': 'sha1WithRSAEncryption',
+            '1.2.840.113549.1.1.11': 'sha256WithRSAEncryption',
+            '1.2.840.113549.1.1.12': 'sha384WithRSAEncryption',
+            '1.2.840.113549.1.1.13': 'sha512WithRSAEncryption',
+            '1.2.840.10045.4.3.2': 'ecdsa-with-SHA256',
+            '1.2.840.10045.4.3.3': 'ecdsa-with-SHA384',
+            '1.2.840.10045.4.3.4': 'ecdsa-with-SHA512'
+        };
+
+        window.decodedCSR = null;
+        window.decodedCert = null;
+
+        TAB_BUTTONS.forEach(button => {
+            button.addEventListener('click', () => {
+                const target = button.getAttribute('data-tab');
+                TAB_BUTTONS.forEach(btn => btn.classList.toggle('active', btn === button));
+                TAB_SECTIONS.forEach(section => {
+                    const isActive = section.id === target;
+                    section.classList.toggle('active', isActive);
+                });
+                button.setAttribute('aria-selected', 'true');
+                TAB_BUTTONS.forEach(btn => {
+                    if (btn !== button) btn.setAttribute('aria-selected', 'false');
+                });
+            });
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateSignatureOptions();
+        });
+
+        function showMessage(elementId, message, isError = false) {
+            const el = document.getElementById(elementId);
+            if (!message) {
+                el.classList.add('hidden');
+                el.textContent = '';
+                el.classList.remove('error');
+                return;
+            }
+            el.textContent = message;
+            el.classList.remove('hidden');
+            el.classList.toggle('error', isError);
+        }
+
+        function clearDecode() {
+            document.getElementById('decodeInput').value = '';
+            document.getElementById('decodeResults').innerHTML = '';
+            document.getElementById('decodeResults').classList.add('hidden');
+            showMessage('decodeMessage');
+            disableEditMode();
+            toggleEditAvailability(false);
+            window.decodedCSR = null;
+            window.decodedCert = null;
+        }
+
+        function clearGenerate() {
+            ['genCN', 'genO', 'genOU', 'genC', 'genST', 'genL', 'genSAN'].forEach(id => {
+                document.getElementById(id).value = '';
+            });
+            document.getElementById('keyType').selectedIndex = 0;
+            updateSignatureOptions();
+            document.getElementById('generateOutputs').classList.add('hidden');
+            showMessage('generateMessage');
+        }
+
+        function clearConvert() {
+            document.getElementById('convertCert').value = '';
+            document.getElementById('convertKey').value = '';
+            document.getElementById('convertOutputs').classList.add('hidden');
+            showMessage('convertMessage');
+            window.combinedPEM = '';
+        }
+
+        function formatOIDName(oidHex) {
+            try {
+                const oid = KJUR.asn1.ASN1Util.oidHexToInt(oidHex);
+                return OID_MAP[oid] || oid;
+            } catch (err) {
+                console.warn('Unable to map OID', oidHex, err);
+                return oidHex;
+            }
+        }
+
+        function parseSubjectFromHex(subjectHex) {
+            const subject = { CN: '', O: '', OU: '', C: '', ST: '', L: '', emailAddress: '', raw: [] };
+            if (!subjectHex) return subject;
+            try {
+                const indices = ASN1HEX.getChildIdx(subjectHex, 0);
+                indices.forEach(setIdx => {
+                    const seqIdxList = ASN1HEX.getChildIdx(subjectHex, setIdx);
+                    if (!seqIdxList || seqIdxList.length === 0) return;
+                    const seqIdx = seqIdxList[0];
+                    const components = ASN1HEX.getChildIdx(subjectHex, seqIdx);
+                    if (!components || components.length < 2) return;
+                    const oidIdx = components[0];
+                    const valueIdx = components[1];
+                    const oidHex = ASN1HEX.getV(subjectHex, oidIdx);
+                    const valueHex = ASN1HEX.getV(subjectHex, valueIdx);
+                    const name = formatOIDName(oidHex);
+                    let value = '';
+                    const tag = subjectHex.substr(valueIdx, 2);
+                    if (['13', '0c', '16', '1e', '0d'].includes(tag)) {
+                        value = hextorstr(valueHex);
+                    } else {
+                        value = valueHex;
+                    }
+                    if (subject[name] !== undefined) {
+                        subject[name] = value;
+                    }
+                    subject.raw.push({ oid: name, value });
+                });
+            } catch (error) {
+                console.warn('Subject parsing issue', error);
+            }
+            return subject;
+        }
+
+        function readTagLength(hex, pos) {
+            if (!hex || pos >= hex.length) return null;
+            const tag = hex.substr(pos, 2);
+            if (pos + 4 > hex.length) return null;
+            let lenByte = parseInt(hex.substr(pos + 2, 2), 16);
+            let len = lenByte;
+            let headerLen = 4;
+            if (Number.isNaN(lenByte)) return null;
+            if (lenByte & 0x80) {
+                const byteCount = lenByte & 0x7f;
+                const lenHex = hex.substr(pos + 4, byteCount * 2);
+                if (lenHex.length !== byteCount * 2) return null;
+                len = parseInt(lenHex, 16);
+                headerLen = 4 + byteCount * 2;
+            }
+            const valueStart = pos + headerLen;
+            const valueEnd = valueStart + len * 2;
+            if (valueEnd > hex.length) return null;
+            const valueHex = hex.substring(valueStart, valueEnd);
+            return { tag, length: len, headerLength: headerLen, valueStart, valueEnd, valueHex, nextIndex: valueEnd };
+        }
+
+        function parseSANFromOctet(octetHex) {
+            const sanList = [];
+            if (!octetHex) return sanList;
+            const top = readTagLength(octetHex, 0);
+            if (!top || top.tag.toLowerCase() !== '30') return sanList;
+            let pointer = top.valueStart;
+            while (pointer < top.valueEnd) {
+                const entry = readTagLength(octetHex, pointer);
+                if (!entry) break;
+                if (entry.tag.toLowerCase() === '82') {
+                    sanList.push(hextorstr(entry.valueHex));
+                }
+                pointer = entry.nextIndex;
+            }
+            return sanList;
+        }
+
+        function decodeCSR(pem) {
+            const resultContainer = document.getElementById('decodeResults');
+            try {
+                const hex = KJUR.asn1.ASN1Util.pemToHex(pem);
+                const childIdx = ASN1HEX.getChildIdx(hex, 0);
+                const infoIdx = childIdx[0];
+                const sigAlgIdx = childIdx[1];
+                const sigIdx = childIdx[2];
+                const infoChildren = ASN1HEX.getChildIdx(hex, infoIdx);
+                const subjectIdx = infoChildren[1];
+                const spkiIdx = infoChildren[2];
+                const attributesIdx = infoChildren[3];
+                const subjectHex = ASN1HEX.getTLV(hex, subjectIdx);
+                const subject = parseSubjectFromHex(subjectHex);
+
+                const publicKeyHex = ASN1HEX.getTLV(hex, spkiIdx);
+                const publicKeyPEM = KJUR.asn1.ASN1Util.getPEMStringFromHex(publicKeyHex, 'PUBLIC KEY');
+                const keyObj = KEYUTIL.getKey(publicKeyPEM);
+                const keyInfo = describeKey(keyObj);
+
+                const sigOidHex = ASN1HEX.getV(hex, ASN1HEX.getChildIdx(hex, sigAlgIdx)[0]);
+                const signatureAlg = SIG_ALG_MAP[KJUR.asn1.ASN1Util.oidHexToInt(sigOidHex)] || KJUR.asn1.ASN1Util.oidHexToInt(sigOidHex);
+
+                let sans = [];
+                if (attributesIdx !== undefined) {
+                    try {
+                        const attributeChildren = ASN1HEX.getChildIdx(hex, attributesIdx) || [];
+                        attributeChildren.forEach(attrSeqIdx => {
+                            const attrParts = ASN1HEX.getChildIdx(hex, attrSeqIdx) || [];
+                            if (attrParts.length < 2) return;
+                            const attrOidHex = ASN1HEX.getV(hex, attrParts[0]);
+                            const oid = KJUR.asn1.ASN1Util.oidHexToInt(attrOidHex);
+                            if (oid === '1.2.840.113549.1.9.14') {
+                                const setIdx = attrParts[1];
+                                const setChildren = ASN1HEX.getChildIdx(hex, setIdx) || [];
+                                setChildren.forEach(extSeqIdx => {
+                                    const extParts = ASN1HEX.getChildIdx(hex, extSeqIdx) || [];
+                                    if (extParts.length === 0) return;
+                                    const extOidHex = ASN1HEX.getV(hex, extParts[0]);
+                                    const extOid = KJUR.asn1.ASN1Util.oidHexToInt(extOidHex);
+                                    let valueIdx = extParts[extParts.length - 1];
+                                    if (extParts.length === 3) {
+                                        valueIdx = extParts[2];
+                                    }
+                                    if (valueIdx === undefined) return;
+                                    if (extOid === '2.5.29.17') {
+                                        const octetHex = ASN1HEX.getV(hex, valueIdx);
+                                        sans = parseSANFromOctet(octetHex);
+                                    }
+                                });
+                            }
+                        });
+                    } catch (attrErr) {
+                        console.warn('SAN parsing warning', attrErr);
+                    }
+                }
+
+                const details = [
+                    createInfoBox('Subject', renderSubject(subject), true),
+                    createInfoBox('Public Key', `${keyInfo.algorithm} (${keyInfo.size} bits)`),
+                    createInfoBox('Signature Algorithm', signatureAlg),
+                    createSANBox(sans)
+                ];
+
+                resultContainer.innerHTML = '';
+                details.forEach(box => resultContainer.appendChild(box));
+                resultContainer.classList.remove('hidden');
+                showMessage('decodeMessage', 'Successfully decoded CSR. Review the details below.', false);
+                window.decodedCSR = { pem, subject, sans, keyInfo, signatureAlg, hex };
+                window.decodedCert = null;
+                disableEditMode();
+                toggleEditAvailability(true);
+            } catch (error) {
+                console.error(error);
+                resultContainer.innerHTML = '';
+                resultContainer.classList.add('hidden');
+                showMessage('decodeMessage', 'Unable to decode CSR. Please verify the PEM structure.', true);
+                toggleEditAvailability(false);
+            }
+        }
+
+        function decodeCert(pem) {
+            const resultContainer = document.getElementById('decodeResults');
+            try {
+                const x509 = new X509();
+                x509.readCertPEM(pem);
+                const subjectHex = x509.getSubjectHex();
+                const subject = parseSubjectFromHex(subjectHex);
+                const sans = (x509.getExtSubjectAltName2() || [])
+                    .filter(entry => Array.isArray(entry) && entry[0] === 'DNS')
+                    .map(entry => entry[1])
+                    .filter(Boolean);
+                const keyObj = x509.getPublicKey();
+                const keyInfo = describeKey(keyObj);
+
+                const issuer = x509.getIssuerString().replace(/\//g, '\n').replace(/^\n/, '');
+                const serial = x509.getSerialNumberHex();
+                const notBefore = x509.getNotBefore();
+                const notAfter = x509.getNotAfter();
+                const signatureAlg = x509.getSignatureAlgorithmField();
+                const keyUsage = (x509.getExtKeyUsageString() || '').replace(/\,/g, ', ');
+                const basicConstraints = x509.getExtBasicConstraints();
+
+                const issuerBox = createInfoBox('Issuer', issuer || 'N/A', true);
+                const validityBox = createInfoBox('Validity', formatValidity(notBefore, notAfter));
+                const serialBox = createInfoBox('Serial Number', serial);
+                const keyUsageBox = createInfoBox('Key Usage', keyUsage || 'N/A');
+                const bcBox = createInfoBox('Basic Constraints', basicConstraints ? JSON.stringify(basicConstraints) : 'N/A');
+
+                const details = [
+                    createInfoBox('Subject', renderSubject(subject), true),
+                    createSANBox(sans),
+                    createInfoBox('Public Key', `${keyInfo.algorithm} (${keyInfo.size} bits)`),
+                    createInfoBox('Signature Algorithm', signatureAlg),
+                    issuerBox,
+                    validityBox,
+                    serialBox,
+                    keyUsageBox,
+                    bcBox
+                ];
+
+                resultContainer.innerHTML = '';
+                details.forEach(box => resultContainer.appendChild(box));
+                resultContainer.classList.remove('hidden');
+                showMessage('decodeMessage', 'Successfully decoded certificate. Review the details below.', false);
+                window.decodedCert = { pem, subject, sans, keyInfo, signatureAlg };
+                window.decodedCSR = null;
+                toggleEditAvailability(false);
+            } catch (error) {
+                console.error(error);
+                resultContainer.innerHTML = '';
+                resultContainer.classList.add('hidden');
+                showMessage('decodeMessage', 'Unable to decode certificate. Please ensure the PEM is valid.', true);
+                toggleEditAvailability(false);
+            }
+        }
+
+        function decodeCertificate() {
+            const input = document.getElementById('decodeInput').value.trim();
+            if (!input) {
+                showMessage('decodeMessage', 'Please paste a certificate or CSR in PEM format to decode.', true);
+                return;
+            }
+            const isCSR = /BEGIN CERTIFICATE REQUEST/.test(input) || /BEGIN NEW CERTIFICATE REQUEST/.test(input);
+            const isCert = /BEGIN CERTIFICATE/.test(input);
+            if (isCSR) {
+                decodeCSR(input);
+            } else if (isCert) {
+                decodeCert(input);
+            } else {
+                showMessage('decodeMessage', 'Unsupported PEM type. Please provide a CSR or certificate.', true);
+                toggleEditAvailability(false);
+            }
+        }
+
+        function describeKey(keyObj) {
+            try {
+                if (keyObj.type === 'EC' || keyObj.type === 'ECPRIVATE' || keyObj.type === 'ECDSA') {
+                    const size = keyObj.ecparams ? keyObj.ecparams.keylen : (keyObj.keylen || 256);
+                    return { algorithm: keyObj.curveName || keyObj.ecparams?.name || 'EC', size };
+                }
+                if (keyObj.type === 'RSA' || keyObj.type === 'RSAPRIVATE' || keyObj.type === 'RSAPUBKEY') {
+                    const size = keyObj.n ? keyObj.n.bitLength() : keyObj.keylen;
+                    return { algorithm: 'RSA', size };
+                }
+                return { algorithm: keyObj.type || 'Unknown', size: keyObj.keylen || 'N/A' };
+            } catch (error) {
+                console.warn('Key description failed', error);
+                return { algorithm: 'Unknown', size: 'N/A' };
+            }
+        }
+
+        function renderSubject(subject) {
+            const parts = [];
+            SUBJECT_FIELDS.forEach(field => {
+                if (subject[field]) {
+                    parts.push(`${field}=${subject[field]}`);
+                }
+            });
+            if (subject.emailAddress) {
+                parts.push(`emailAddress=${subject.emailAddress}`);
+            }
+            return parts.join('\n') || 'N/A';
+        }
+
+        function createInfoBox(title, content, allowBreaks = false) {
+            const box = document.createElement('div');
+            box.className = 'info-box';
+            const heading = document.createElement('h4');
+            heading.textContent = title;
+            const body = document.createElement('p');
+            if (allowBreaks && typeof content === 'string') {
+                body.innerHTML = content.split('\n').map(line => line || '&nbsp;').join('<br>');
+            } else {
+                body.textContent = content || 'N/A';
+            }
+            box.appendChild(heading);
+            box.appendChild(body);
+            return box;
+        }
+
+        function createSANBox(sans) {
+            const box = document.createElement('div');
+            box.className = 'info-box';
+            const heading = document.createElement('h4');
+            heading.textContent = 'Subject Alternative Names';
+            box.appendChild(heading);
+            if (!sans || sans.length === 0) {
+                const empty = document.createElement('p');
+                empty.textContent = 'None';
+                box.appendChild(empty);
+                return box;
+            }
+            const list = document.createElement('div');
+            list.className = 'san-list';
+            sans.forEach(name => {
+                const chip = document.createElement('span');
+                chip.className = 'san-chip';
+                chip.textContent = name;
+                list.appendChild(chip);
+            });
+            box.appendChild(list);
+            return box;
+        }
+
+        function formatValidity(nb, na) {
+            return `${formatASN1Date(nb)} → ${formatASN1Date(na)}`;
+        }
+
+        function formatASN1Date(value) {
+            if (!value) return 'Unknown';
+            const str = value.replace(/Z$/, '');
+            let year, month, day, hour, minute, second;
+            if (str.length === 12) {
+                year = parseInt(str.slice(0, 2), 10);
+                year += year >= 50 ? 1900 : 2000;
+                month = str.slice(2, 4);
+                day = str.slice(4, 6);
+                hour = str.slice(6, 8);
+                minute = str.slice(8, 10);
+                second = str.slice(10, 12);
+            } else if (str.length >= 14) {
+                year = str.slice(0, 4);
+                month = str.slice(4, 6);
+                day = str.slice(6, 8);
+                hour = str.slice(8, 10);
+                minute = str.slice(10, 12);
+                second = str.slice(12, 14);
+            } else {
+                return value;
+            }
+            return `${year}-${month}-${day} ${hour}:${minute}:${second}Z`;
+        }
+
+        function toggleEditAvailability(enable) {
+            const editSection = document.getElementById('editSection');
+            const actionRow = document.getElementById('editActions');
+            if (!actionRow || !editSection) return;
+            if (enable) {
+                actionRow.classList.remove('hidden');
+            } else {
+                actionRow.classList.add('hidden');
+                editSection.classList.add('hidden');
+                disableEditMode();
+            }
+        }
+
+        function enableEditMode() {
+            if (!window.decodedCSR) return;
+            const { subject, sans, keyInfo } = window.decodedCSR;
+            document.getElementById('editCN').value = subject.CN || '';
+            document.getElementById('editO').value = subject.O || '';
+            document.getElementById('editOU').value = subject.OU || '';
+            document.getElementById('editC').value = subject.C || '';
+            document.getElementById('editST').value = subject.ST || '';
+            document.getElementById('editL').value = subject.L || '';
+            document.getElementById('editSAN').value = (sans || []).join('\n');
+            selectKeyOption('editKeyType', keyInfo);
+            document.getElementById('rebuildOutputs').classList.add('hidden');
+            document.getElementById('rebuildMessage').textContent = '';
+            document.getElementById('editSection').classList.remove('hidden');
+            document.getElementById('editSection').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function disableEditMode() {
+            const section = document.getElementById('editSection');
+            const outputs = document.getElementById('rebuildOutputs');
+            const message = document.getElementById('rebuildMessage');
+            if (section) section.classList.add('hidden');
+            if (outputs) outputs.classList.add('hidden');
+            if (message) message.textContent = '';
+        }
+
+        function selectKeyOption(selectId, keyInfo) {
+            const select = document.getElementById(selectId);
+            if (!select) return;
+            if (!keyInfo) {
+                select.value = 'rsa-2048';
+                return;
+            }
+            const { algorithm, size } = keyInfo;
+            if (algorithm === 'RSA') {
+                if (size >= 4096) select.value = 'rsa-4096';
+                else if (size >= 3072) select.value = 'rsa-3072';
+                else select.value = 'rsa-2048';
+            } else if (/P-?256/i.test(algorithm) || size === 256) {
+                select.value = 'ec-p256';
+            } else if (/384/.test(String(size)) || /P-?384/i.test(algorithm)) {
+                select.value = 'ec-p384';
+            } else if (/521/.test(String(size)) || /P-?521/i.test(algorithm)) {
+                select.value = 'ec-p521';
+            } else {
+                select.value = 'rsa-2048';
+            }
+        }
+
+        function rebuildCSR() {
+            if (!window.decodedCSR) {
+                showRebuildMessage('No CSR data available. Decode a CSR first.', true);
+                return;
+            }
+            const params = collectSubject('edit');
+            if (!params.CN) {
+                showRebuildMessage('Common Name is required to rebuild the CSR.', true);
+                return;
+            }
+            const sanList = params.sans;
+            const keySelection = document.getElementById('editKeyType').value;
+            generateCSRWithParams(params, sanList, keySelection)
+                .then(({ csrPEM, keyPEM }) => {
+                    document.getElementById('rebuiltCSR').value = csrPEM;
+                    document.getElementById('rebuiltKey').value = keyPEM;
+                    document.getElementById('rebuildOutputs').classList.remove('hidden');
+                    showRebuildMessage('CSR rebuilt successfully with a new private key.');
+                })
+                .catch(error => {
+                    console.error(error);
+                    showRebuildMessage('Failed to rebuild CSR. See console for details.', true);
+                });
+        }
+
+        function showRebuildMessage(message, isError = false) {
+            const el = document.getElementById('rebuildMessage');
+            el.textContent = message;
+            el.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+        }
+
+        function updateSignatureOptions() {
+            const select = document.getElementById('signatureAlg');
+            const keyType = document.getElementById('keyType').value;
+            select.innerHTML = '';
+            const options = [];
+            if (keyType.startsWith('rsa')) {
+                options.push({ value: 'SHA256withRSA', label: 'SHA256 with RSA' });
+                options.push({ value: 'SHA384withRSA', label: 'SHA384 with RSA' });
+                options.push({ value: 'SHA512withRSA', label: 'SHA512 with RSA' });
+            } else {
+                options.push({ value: 'SHA256withECDSA', label: 'ECDSA with SHA256' });
+                options.push({ value: 'SHA384withECDSA', label: 'ECDSA with SHA384' });
+                options.push({ value: 'SHA512withECDSA', label: 'ECDSA with SHA512' });
+            }
+            options.forEach(opt => {
+                const option = document.createElement('option');
+                option.value = opt.value;
+                option.textContent = opt.label;
+                select.appendChild(option);
+            });
+        }
+
+        async function generateCSR() {
+            const params = collectSubject('gen');
+            if (!params.CN) {
+                showMessage('generateMessage', 'Common Name is required to generate a CSR.', true);
+                return;
+            }
+            const keySelection = document.getElementById('keyType').value;
+            const sanList = params.sans;
+            try {
+                const { csrPEM, keyPEM } = await generateCSRWithParams(params, sanList, keySelection, document.getElementById('signatureAlg').value);
+                document.getElementById('csrOutput').value = csrPEM;
+                document.getElementById('keyOutput').value = keyPEM;
+                document.getElementById('generateOutputs').classList.remove('hidden');
+                showMessage('generateMessage', 'CSR and private key generated successfully.');
+            } catch (error) {
+                console.error(error);
+                showMessage('generateMessage', 'Failed to generate CSR. See console for details.', true);
+            }
+        }
+
+        function collectSubject(prefix) {
+            const subject = {};
+            SUBJECT_FIELDS.forEach(field => {
+                const id = `${prefix}${field}`;
+                const value = document.getElementById(id).value.trim();
+                if (value) subject[field] = value;
+                else subject[field] = '';
+            });
+            const sanText = document.getElementById(`${prefix}SAN`).value;
+            const sans = sanText.split(/\n+/).map(v => v.trim()).filter(Boolean);
+            return { ...subject, sans };
+        }
+
+        async function generateCSRWithParams(subject, sans, keySelection, signatureOverride) {
+            const sigAlg = signatureOverride || inferSignatureFromKey(keySelection);
+            const keyPair = await generateKeyPair(keySelection);
+            const subjectStr = buildSubjectString(subject);
+            const extensions = sans.length > 0 ? [{
+                extname: 'subjectAltName',
+                array: sans.map(name => ({ dns: name }))
+            }] : undefined;
+
+            const csrPEM = KJUR.asn1.csr.CSRUtil.newCSRPEM({
+                subject: { str: subjectStr },
+                sbjpubkey: keyPair.pubKeyObj,
+                sigalg: sigAlg,
+                sbjprvkey: keyPair.prvKeyObj,
+                ext: extensions
+            });
+
+            const keyPEM = KEYUTIL.getPEM(keyPair.prvKeyObj, 'PKCS8PRV');
+            return { csrPEM, keyPEM };
+        }
+
+        function inferSignatureFromKey(keySelection) {
+            if (keySelection.startsWith('rsa')) {
+                return 'SHA256withRSA';
+            }
+            return 'SHA256withECDSA';
+        }
+
+        function buildSubjectString(subject) {
+            const parts = [];
+            SUBJECT_FIELDS.forEach(field => {
+                if (subject[field]) {
+                    parts.push(`${field}=${subject[field]}`);
+                }
+            });
+            return parts.length ? `/${parts.join('/')}` : '/CN=unknown';
+        }
+
+        async function generateKeyPair(selection) {
+            switch (selection) {
+                case 'rsa-2048':
+                    return await KEYUTIL.generateKeypair("RSA", 2048);
+                case 'rsa-3072':
+                    return await KEYUTIL.generateKeypair("RSA", 3072);
+                case 'rsa-4096':
+                    return await KEYUTIL.generateKeypair("RSA", 4096);
+                case 'ec-p256':
+                    return await KEYUTIL.generateKeypair("EC", "secp256r1");
+                case 'ec-p384':
+                    return await KEYUTIL.generateKeypair("EC", "secp384r1");
+                case 'ec-p521':
+                    return await KEYUTIL.generateKeypair("EC", "secp521r1");
+                default:
+                    return await KEYUTIL.generateKeypair("RSA", 2048);
+            }
+        }
+
+        async function convertToPEM() {
+            const certInput = document.getElementById('convertCert').files[0];
+            const keyInput = document.getElementById('convertKey').files[0];
+            if (!certInput || !keyInput) {
+                showMessage('convertMessage', 'Please provide both certificate and private key files.', true);
+                return;
+            }
+            try {
+                const [certPem, keyPem] = await Promise.all([
+                    readCertificateAsPEM(certInput),
+                    readKeyAsPEM(keyInput)
+                ]);
+                const combined = `${certPem.trim()}\n\n${keyPem.trim()}\n`;
+                document.getElementById('combinedPEM').value = combined;
+                document.getElementById('convertOutputs').classList.remove('hidden');
+                showMessage('convertMessage', 'Files converted and combined successfully.');
+                window.combinedPEM = combined;
+            } catch (error) {
+                console.error(error);
+                showMessage('convertMessage', 'Failed to convert files. Ensure they are valid certificate and key files.', true);
+            }
+        }
+
+        function readCertificateAsPEM(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    try {
+                        const buffer = reader.result;
+                        if (!(buffer instanceof ArrayBuffer)) {
+                            reject(new Error('Unexpected file result.'));
+                            return;
+                        }
+                        const ascii = new TextDecoder().decode(buffer);
+                        if (/-----BEGIN CERTIFICATE-----/.test(ascii)) {
+                            resolve(ascii.trim());
+                            return;
+                        }
+                        resolve(arrayBufferToPEM(buffer, 'CERTIFICATE'));
+                    } catch (err) {
+                        reject(err);
+                    }
+                };
+                reader.onerror = reject;
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        function readKeyAsPEM(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    try {
+                        const text = typeof reader.result === 'string' ? reader.result : new TextDecoder().decode(reader.result);
+                        if (!/-----BEGIN/.test(text)) {
+                            reject(new Error('Private key must be provided in PEM format.'));
+                        } else {
+                            resolve(text.trim());
+                        }
+                    } catch (err) {
+                        reject(err);
+                    }
+                };
+                reader.onerror = reject;
+                reader.readAsText(file);
+            });
+        }
+
+        function arrayBufferToPEM(buffer, label) {
+            const bytes = new Uint8Array(buffer);
+            let binary = '';
+            bytes.forEach(b => binary += String.fromCharCode(b));
+            const base64 = btoa(binary);
+            const formatted = base64.replace(/(.{64})/g, '$1\n');
+            return `-----BEGIN ${label}-----\n${formatted}\n-----END ${label}-----`;
+        }
+
+        function downloadCombined() {
+            if (!window.combinedPEM) {
+                showMessage('convertMessage', 'Nothing to download. Convert files first.', true);
+                return;
+            }
+            const blob = new Blob([window.combinedPEM], { type: 'application/x-pem-file' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'certificate-with-key.pem';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        function copyText(elementId) {
+            const text = document.getElementById(elementId).value;
+            navigator.clipboard.writeText(text).then(() => {
+                alert('Copied to clipboard.');
+            }).catch(err => {
+                console.warn('Clipboard copy failed', err);
+            });
+        }
+
+        
+    </script>
+</body>
+</html>
